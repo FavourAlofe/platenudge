@@ -105,6 +105,8 @@ function usdaValue(
   names: string[],
 ): number | undefined {
   const match = nutrients.find((nutrient) => {
+    // USDA lists energy in both kcal and kJ under the same name.
+    if (nutrient.unitName?.toLowerCase() === "kj") return false;
     if (nutrient.nutrientId && ids.includes(nutrient.nutrientId)) return true;
     if (nutrient.nutrientNumber && numbers.includes(nutrient.nutrientNumber)) {
       return true;

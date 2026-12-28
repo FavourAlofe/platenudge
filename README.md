@@ -1,37 +1,77 @@
 # PlateNudge
 
-> *Can't decide what to eat? Get a smart, weighted nudge based on the time of day and what you actually enjoy.*
+Can't decide what to eat? PlateNudge picks a meal for you based on the time of day and what you've enjoyed before.
 
-## MVP Scope & Features
-1. **Meal Categories (Multi-Select):**
-   - Foods belong to one, two, or all three categories: `breakfast`, `lunch`, `dinner`.
-2. **Time-of-Day Smart Defaults + Override:**
-   - Configurable time windows (default: Breakfast 05:00–10:59, Lunch 11:00–15:59, Dinner 16:00–04:59).
-   - Big one-tap CTA: **"I don't know what [Breakfast/Lunch/Dinner] to eat"** (plus instant category switcher pills).
-3. **Weighted Recommendation Loop:**
-   - Picks 1 meal using weighted probability (with recency cooldown).
-   - User actions:
-     - **"Spin Again / Skip"** (subtle `-10%` weight nudge, rolls next item)
-     - **"Eat This!"** → prompts quick rating (**Love +25%**, **Good +10%**, **Meh -20%**, **Dislike -50%**) and logs `lastEatenAt`.
-4. **Food Library & Free Nutrition Lookup:**
-   - Add custom meals manually (name, categories, optional calories/protein/carbs/fat).
-   - Search & import from **USDA FoodData Central** (whole foods) and **Open Food Facts** (packaged items) via `/api/nutrition/search`.
-   - Seed with 12 realistic starter meals across Breakfast/Lunch/Dinner on first launch so the app works immediately.
-5. **Settings & Backup:**
-   - Customize Breakfast/Lunch/Dinner start hours.
-   - Reset weights or Export/Import JSON backup.
+**[Try the live app](https://platenudge-seven.vercel.app/)**
 
-## Data Model (`types/food.ts`)
-- `FoodItem`: `{ id, name, categories: MealCategory[], weight: number, calories?: number, proteinG?: number, carbsG?: number, fatG?: number, timesEaten: number, lastEatenAt?: string, source: 'manual' | 'usda' | 'off' }`
-- `Settings`: `{ breakfastStartHour: number, lunchStartHour: number, dinnerStartHour: number }`
+It's an installable web app that works on phones and desktops. There's no account to create: your meals, ratings and settings stay in your browser.
 
-## Environment Variables (`.env.local`)
-- `USDA_API_KEY` *(optional; if omitted, Open Food Facts keyless search still works)*
+## Features
 
-## Run & Deploy
+- **One-tap picks:** suggests breakfast, lunch or dinner based on the current time, or whichever meal you choose.
+- **Learns your taste:** each rating (Love, Good, Meh, Dislike) changes how often a meal comes up. Disliked meals become rare but never disappear.
+- **Avoids repeats:** meals eaten in the last 18 hours are much less likely to be picked.
+- **Meal library:** starts with 12 meals, and you can add, edit or remove your own.
+- **Nutrition lookup:** import foods from USDA FoodData Central and Open Food Facts by name or barcode.
+- **Your data, your copy:** export and import everything as a JSON file.
+- **Light and dark themes**, plus basic offline support after your first visit.
+
+## How picking works
+
+Every meal has a weight, starting at `1.0` and kept between `0.05` and `10`. A higher weight means a better chance of being picked.
+
+| Action | Effect on weight |
+| --- | --- |
+| Love | +25% |
+| Good | +10% |
+| Spin Again | -10% |
+| Meh | -20% |
+| Dislike | -50% |
+
+Meals eaten in the last 18 hours temporarily count for a quarter of their weight.
+
+## Tech stack
+
+- [Next.js](https://nextjs.org) (App Router), React and TypeScript
+- Tailwind CSS
+- IndexedDB for on-device storage
+- A service worker and web app manifest for installing and offline use
+- Next.js Route Handler for nutrition search
+- Hosted on Vercel
+
+## Run it locally
+
+You'll need Node.js 20.9 or newer.
+
 ```bash
+git clone https://github.com/FavourAlofe/platenudge.git
+cd platenudge
 npm install
 npm run dev
-# Deploy PWA to Vercel:
-npx vercel --prod
 ```
+
+Then open [http://localhost:3000](http://localhost:3000).
+
+### Optional: USDA search
+
+Nutrition search uses Open Food Facts by default, with no key needed. To include USDA results, copy the example file and add a [free API key](https://fdc.nal.usda.gov/api-key-signup) to `.env.local`:
+
+```bash
+cp .env.example .env.local
+```
+
+The key is only used on the server and is never sent to the browser.
+
+## Project structure
+
+| Folder | Contents |
+| --- | --- |
+| `app/` | Page, layout, styles and the nutrition search API |
+| `components/` | The app interface |
+| `lib/` | Picking logic, storage, backups and nutrition mapping |
+| `data/` | Starter meals |
+| `types/` | Shared TypeScript types |
+
+## Data sources
+
+Nutrition data comes from [USDA FoodData Central](https://fdc.nal.usda.gov) and [Open Food Facts](https://world.openfoodfacts.org). Values may be per serving or per 100 g and are estimates, not dietary advice.
