@@ -656,6 +656,18 @@ export function PlateNudgeApp() {
         </section>
       ) : null}
 
+      <footer className="mt-auto pt-6 text-center text-sm text-muted">
+        Made by{" "}
+        <a
+          href="https://github.com/FavourAlofe"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-block py-2 font-semibold text-accent-dark underline underline-offset-4"
+        >
+          FavourAlofe
+        </a>
+      </footer>
+
       <nav className="fixed inset-x-0 bottom-0 mx-auto flex w-full max-w-lg justify-around border-t border-line bg-[var(--nav)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
         {(
           [
