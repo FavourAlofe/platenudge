@@ -20,6 +20,7 @@ import { loadAppData, replaceAll, saveFoods, saveSettings } from "@/lib/db";
 import { formatMacros, hitToFood, optionalNumber } from "@/lib/macros";
 import {
   currentMeal,
+  formatHour,
   mealLabel,
   mealWindowLabel,
   settingsAreValid,
@@ -60,8 +61,32 @@ function emptyDraft(): Omit<FoodItem, "id" | "timesEaten" | "source"> {
   };
 }
 
+// Keeps the raw text while typing so partial decimals like "12." survive.
+function MacroInput({
+  value,
+  onChange,
+}: {
+  value: number | undefined;
+  onChange: (value: number | undefined) => void;
+}) {
+  const [text, setText] = useState(value === undefined ? "" : String(value));
+  return (
+    <input
+      inputMode="decimal"
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(optionalNumber(event.target.value));
+      }}
+      className="mt-1 min-h-11 w-full rounded-2xl border border-line bg-input px-3 py-2"
+    />
+  );
+}
+
 export function PlateNudgeApp() {
   const [ready, setReady] = useState(false);
+  // Stays false if loading failed, so an empty list never overwrites saved meals.
+  const [canSave, setCanSave] = useState(false);
   const [foods, setFoods] = useState<FoodItem[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [tab, setTab] = useState<Tab>("home");
@@ -101,10 +126,13 @@ export function PlateNudgeApp() {
         setFoods(data.foods);
         setSettings(data.settings);
         setNow(new Date());
+        setCanSave(true);
         setReady(true);
       })
       .catch(() => {
-        setError("Could not open local storage.");
+        setError(
+          "Could not load your saved meals. Changes will not be saved; reload to try again.",
+        );
         setNow(new Date());
         setReady(true);
       });
@@ -120,14 +148,16 @@ export function PlateNudgeApp() {
   }
 
   useEffect(() => {
-    if (!ready) return;
-    void saveFoods(foods);
-  }, [foods, ready]);
+    if (!canSave) return;
+    saveFoods(foods).catch(() => setError("Could not save your meals."));
+  }, [foods, canSave]);
 
   useEffect(() => {
-    if (!ready) return;
-    void saveSettings(settings);
-  }, [settings, ready]);
+    if (!canSave) return;
+    saveSettings(settings).catch(() =>
+      setError("Could not save your settings."),
+    );
+  }, [settings, canSave]);
 
   function flash(message: string) {
     setNotice(message);
@@ -143,6 +173,10 @@ export function PlateNudgeApp() {
 
   function skipPick() {
     if (!pick) return;
+    if (pool.length <= 1) {
+      flash(`That is your only ${category} meal. Add more in Library.`);
+      return;
+    }
     setFoods((current) =>
       current.map((food) =>
         food.id === pick.id
@@ -251,6 +285,7 @@ export function PlateNudgeApp() {
       const response = await fetch(
         `/api/nutrition/search?q=${encodeURIComponent(query)}`,
       );
+      if (!response.ok) throw new Error("Search failed");
       const data = (await response.json()) as {
         results?: NutritionHit[];
         usdaEnabled?: boolean;
@@ -346,7 +381,7 @@ export function PlateNudgeApp() {
                 }}
                 className={`min-h-11 flex-1 rounded-full px-3 py-2 text-sm font-semibold capitalize ${
                   category === meal
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-on-accent"
                     : "bg-card text-foreground shadow-sm"
                 }`}
               >
@@ -365,13 +400,13 @@ export function PlateNudgeApp() {
             <button
               type="button"
               onClick={() => spin()}
-              className="flex min-h-44 w-full flex-col items-center justify-center rounded-[2rem] bg-accent px-6 py-8 text-center text-white shadow-lg shadow-accent/20"
+              className="flex min-h-44 w-full flex-col items-center justify-center rounded-[2rem] bg-accent px-6 py-8 text-center text-on-accent shadow-lg shadow-accent/20"
             >
               <Dices className="mb-3 h-10 w-10" />
               <span className="font-[family-name:var(--font-fraunces)] text-3xl leading-tight">
                 I don&apos;t know what {mealLabel(category)} to eat
               </span>
-              <span className="mt-3 text-sm text-white/80">
+              <span className="mt-3 text-sm text-on-accent/80">
                 {pool.length === 1
                   ? "1 meal in this window"
                   : `${pool.length} meals in this window`}
@@ -405,7 +440,7 @@ export function PlateNudgeApp() {
                 <button
                   type="button"
                   onClick={() => setRatingFor(pick)}
-                  className="flex items-center justify-center gap-2 rounded-2xl bg-accent px-4 py-3 font-semibold text-white"
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-accent px-4 py-3 font-semibold text-on-accent"
                 >
                   <UtensilsCrossed className="h-4 w-4" />
                   Eat This!
@@ -432,7 +467,7 @@ export function PlateNudgeApp() {
             <button
               type="button"
               onClick={() => openEditor()}
-              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent text-white"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent text-on-accent"
               aria-label="Add meal"
             >
               <Plus className="h-5 w-5" />
@@ -454,7 +489,7 @@ export function PlateNudgeApp() {
               <button
                 type="button"
                 onClick={() => void runSearch()}
-                className="rounded-2xl bg-accent px-4 py-2 font-semibold text-white"
+                className="rounded-2xl bg-accent px-4 py-2 font-semibold text-on-accent"
               >
                 {searching ? "…" : "Search"}
               </button>
@@ -462,7 +497,7 @@ export function PlateNudgeApp() {
             <p className="mt-2 text-xs text-muted">
               {usdaEnabled
                 ? "USDA whole foods and packaged Open Food Facts."
-                : "Open Food Facts is on. Add USDA_API_KEY to also search whole foods."}
+                : "Search foods by name, or enter a barcode."}
             </p>
             <ul className="mt-3 space-y-2">
               {hits.map((hit) => (
@@ -559,27 +594,26 @@ export function PlateNudgeApp() {
             ).map(([key, label]) => (
               <label key={key} className="mb-3 flex items-center justify-between">
                 <span>{label}</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={23}
+                <select
                   value={settings[key]}
-                  onChange={(event) => {
-                    const next = {
+                  onChange={(event) =>
+                    setSettings({
                       ...settings,
                       [key]: Number(event.target.value),
-                    };
-                    if (settingsAreValid(next)) {
-                      setSettings(next);
-                      setError(null);
-                    } else {
-                      setError(
-                        "Use hours 0–23 with breakfast before lunch before dinner.",
-                      );
-                    }
-                  }}
-                  className="min-h-11 w-20 rounded-xl border border-line bg-input px-3 py-2"
-                />
+                    })
+                  }
+                  className="min-h-11 w-24 rounded-xl border border-line bg-input px-3 py-2"
+                >
+                  {Array.from({ length: 24 }, (_, hour) => (
+                    <option
+                      key={hour}
+                      value={hour}
+                      disabled={!settingsAreValid({ ...settings, [key]: hour })}
+                    >
+                      {formatHour(hour)}
+                    </option>
+                  ))}
+                </select>
               </label>
             ))}
           </div>
@@ -601,7 +635,7 @@ export function PlateNudgeApp() {
             <button
               type="button"
               onClick={() => downloadBackup(foods, settings)}
-              className="rounded-[1.5rem] bg-accent px-4 py-4 font-semibold text-white"
+              className="rounded-[1.5rem] bg-accent px-4 py-4 font-semibold text-on-accent"
             >
               Export JSON
             </button>
@@ -705,7 +739,7 @@ export function PlateNudgeApp() {
                       }))
                     }
                     className={`flex-1 rounded-full px-3 py-2 text-sm font-semibold capitalize ${
-                      active ? "bg-accent text-white" : "bg-background"
+                      active ? "bg-accent text-on-accent" : "bg-background"
                     }`}
                   >
                     {meal}
@@ -724,16 +758,11 @@ export function PlateNudgeApp() {
               ).map(([key, label]) => (
                 <label key={key} className="text-sm">
                   {label}
-                  <input
-                    inputMode="decimal"
-                    value={draft[key] ?? ""}
-                    onChange={(event) =>
-                      setDraft((current) => ({
-                        ...current,
-                        [key]: optionalNumber(event.target.value),
-                      }))
+                  <MacroInput
+                    value={draft[key]}
+                    onChange={(value) =>
+                      setDraft((current) => ({ ...current, [key]: value }))
                     }
-                    className="mt-1 min-h-11 w-full rounded-2xl border border-line bg-input px-3 py-2"
                   />
                 </label>
               ))}
@@ -749,7 +778,7 @@ export function PlateNudgeApp() {
               <button
                 type="button"
                 onClick={saveEditor}
-                className="rounded-2xl bg-accent py-3 font-semibold text-white"
+                className="rounded-2xl bg-accent py-3 font-semibold text-on-accent"
               >
                 Save
               </button>
@@ -778,7 +807,7 @@ export function PlateNudgeApp() {
                       )
                     }
                     className={`flex-1 rounded-full px-3 py-2 text-sm font-semibold capitalize ${
-                      active ? "bg-accent text-white" : "bg-background"
+                      active ? "bg-accent text-on-accent" : "bg-background"
                     }`}
                   >
                     {meal}
@@ -797,7 +826,7 @@ export function PlateNudgeApp() {
               <button
                 type="button"
                 onClick={confirmImport}
-                className="rounded-2xl bg-accent py-3 font-semibold text-white"
+                className="rounded-2xl bg-accent py-3 font-semibold text-on-accent"
               >
                 Add to library
               </button>

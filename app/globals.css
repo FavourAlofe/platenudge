@@ -8,6 +8,7 @@ html[data-theme="light"] {
   --muted: #7a6a5b;
   --line: #eadfce;
   --accent: #c45c26;
+  --on-accent: #ffffff;
   --accent-dark: #9a4318;
   --accent-soft: #f3d7c6;
   --good: #3f7a4a;
@@ -26,6 +27,7 @@ html[data-theme="dark"] {
   --muted: #cbbbae;
   --line: #3f332b;
   --accent: #e08958;
+  --on-accent: #1c1410;
   --accent-dark: #f0c2a4;
   --accent-soft: #3d2a22;
   --good: #9dcea0;
@@ -46,6 +48,8 @@ html[data-theme="dark"] {
   --color-accent: var(--accent);
   --color-accent-dark: var(--accent-dark);
   --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
   --color-input: var(--input);
   --font-sans: var(--font-nunito);
   --font-display: var(--font-fraunces);

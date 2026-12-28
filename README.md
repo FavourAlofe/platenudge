@@ -34,3 +34,4 @@ npm install
 npm run dev
 # Deploy PWA to Vercel:
 npx vercel --prod
+```

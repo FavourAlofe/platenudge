@@ -1,4 +1,4 @@
-const CACHE = "platenudge-v2";
+const CACHE = "platenudge-v3";
 const PRECACHE = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -25,10 +25,19 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(request, copy));
+        // Never store error pages, or they would be served back offline.
+        if (response.ok) {
+          const copy = response.clone();
+          event.waitUntil(caches.open(CACHE).then((cache) => cache.put(request, copy)));
+        }
         return response;
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match("/"))),
+      .catch(async () => {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+        // Only page loads fall back to the app shell; scripts and images must not get HTML.
+        const shell = request.mode === "navigate" ? await caches.match("/") : undefined;
+        return shell ?? Response.error();
+      }),
   );
 });

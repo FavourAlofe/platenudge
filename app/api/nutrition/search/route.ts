@@ -8,6 +8,9 @@ import {
   offHeaders,
 } from "@/lib/nutritionMap";
 
+const TIMEOUT_MS = 6_000;
+const MAX_QUERY_LENGTH = 100;
+
 async function searchUsda(query: string): Promise<NutritionHit[]> {
   const apiKey = process.env.USDA_API_KEY?.trim().replace(/^['"]|['"]$/g, "");
   if (!apiKey) return [];
@@ -18,14 +21,14 @@ async function searchUsda(query: string): Promise<NutritionHit[]> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    cache: "no-store",
+    cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS),
     body: JSON.stringify({
       query,
       pageSize: 8,
       dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"],
     }),
   });
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error(`Upstream returned ${response.status}`);
   const data = (await response.json()) as { foods?: Record<string, unknown>[] };
   if (!Array.isArray(data.foods)) return [];
   return data.foods
@@ -36,10 +39,10 @@ async function searchUsda(query: string): Promise<NutritionHit[]> {
 async function lookupOffBarcode(code: string): Promise<NutritionHit[]> {
   const response = await fetch(
     `https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}`,
-    { headers: offHeaders(), cache: "no-store" },
+    { headers: offHeaders(), cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) },
   );
   if (response.status === 404) return [];
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error(`Upstream returned ${response.status}`);
   const data = (await response.json()) as Record<string, unknown>;
   if (!isOffFound(data)) return [];
   const product = data.product as Record<string, unknown> | undefined;
@@ -56,7 +59,7 @@ async function searchOffText(query: string): Promise<NutritionHit[]> {
   try {
     const response = await fetch(searchUrl, {
       headers: offHeaders(),
-      cache: "no-store",
+      cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (response.ok) {
       const data = (await response.json()) as {
@@ -81,9 +84,9 @@ async function searchOffText(query: string): Promise<NutritionHit[]> {
 
   const response = await fetch(legacy, {
     headers: offHeaders(),
-    cache: "no-store",
+    cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error(`Upstream returned ${response.status}`);
   const data = (await response.json()) as Record<string, unknown>;
   if (
     !isOffFound(data) &&
@@ -101,7 +104,7 @@ async function searchOffText(query: string): Promise<NutritionHit[]> {
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const query = searchParams.get("q")?.trim() ?? "";
+  const query = searchParams.get("q")?.trim().slice(0, MAX_QUERY_LENGTH) ?? "";
   if (query.length < 2) {
     return NextResponse.json(
       { results: [], usdaEnabled: Boolean(process.env.USDA_API_KEY) },
@@ -115,9 +118,14 @@ export async function GET(request: Request) {
     : searchOffText(query);
   const usdaPromise = usdaEnabled ? searchUsda(query) : Promise.resolve([]);
 
-  const [usda, off] = await Promise.all([usdaPromise, offPromise]);
-  return NextResponse.json({
-    results: [...usda, ...off],
-    usdaEnabled,
-  });
+  // One provider being down or slow must not hide the other's results.
+  const [usda, off] = await Promise.allSettled([usdaPromise, offPromise]);
+  const results = [usda, off].flatMap((outcome) =>
+    outcome.status === "fulfilled" ? outcome.value : [],
+  );
+  const failed = usda.status === "rejected" || off.status === "rejected";
+  if (failed && results.length === 0) {
+    return NextResponse.json({ results, usdaEnabled }, { status: 502 });
+  }
+  return NextResponse.json({ results, usdaEnabled });
 }
